@@ -1,0 +1,30 @@
+web:
+  image: release-ledger-web:local
+  serviceType: ClusterIP
+imagePullSecrets: []
+gateway:
+  image: release-ledger-gateway:local
+api:
+  image: release-ledger-api:local
+database:
+  host: ""
+  port: "5432"
+  name: releaseledger
+  user: ledger
+  secretName: release-ledger-db
+  sslMode: verify-full
+  caSecretName: ""
+apiServiceAccount:
+  annotations: {}
+apiPodLabels: {}
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 8
+  targetCPU: 65
+ingress:
+  enabled: false
+  className: ""
+  hostname: ""
+  tlsSecret: ""
+  annotations: {}

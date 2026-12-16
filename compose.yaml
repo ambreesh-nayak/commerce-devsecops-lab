@@ -1,0 +1,58 @@
+services:
+  web:
+    image: release-ledger-web:local
+    build: ./web
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      gateway: {condition: service_healthy}
+    networks: [edge]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+  gateway:
+    image: release-ledger-gateway:local
+    build: ./gateway
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [edge, app]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+  api:
+    image: release-ledger-api:local
+    build: ./api
+    secrets: [db_password]
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [app, data]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: releaseledger
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "ledger", "-d", "releaseledger"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+networks:
+  edge: {}
+  app: {internal: true}
+  data: {internal: true}
+volumes:
+  pgdata: {}
+secrets:
+  db_password:
+    file: ./.secrets/db_password

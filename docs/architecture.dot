@@ -1,0 +1,15 @@
+digraph G {
+graph [bgcolor="#f2f5fa",pad="0.35",nodesep="0.35",ranksep="0.65",fontname="DejaVu Sans",label="ATLAS MARKET   |   THREE-TIER DEVSECOPS LAB",labelloc=t,fontsize=24,fontcolor="#15263d"];
+node [shape=box,style="rounded,filled",color="#c9d6e4",fillcolor=white,fontname="DejaVu Sans",fontsize=12,fontcolor="#15263d",margin="0.18,0.12"];
+edge [color="#365777",fontname="DejaVu Sans",fontsize=10,fontcolor="#365777"];
+client [label="Authorized browser"]; edgebox [label="TLS ingress / managed load balancer\nInternal by default",fillcolor="#e4eefb"]; 
+web [label="Presentation tier\nReact + NGINX web pods"]; gw [label="Application tier\nNode.js / TypeScript gateway"]; api [label="Application tier\nPython commerce API"]; db [label="Data tier\nPrivate managed PostgreSQL",fillcolor="#e4f4ec"];
+client -> edgebox -> web -> gw -> api -> db;
+hpa [label="Kubernetes HPA\nWeb · gateway · API"];
+hpa -> web [style=dashed]; hpa -> gw [style=dashed]; hpa -> api [style=dashed];
+ci [label="GitHub Actions\nSAST · SCA · secrets · IaC · image scan · SBOM",fillcolor="#e4eefb"];
+reg [label="Image registry\nPromote by digest"]; ci -> reg -> web [style=dashed];
+monitor [label="Monitoring + logs"]; triage [label="Read-only AIOps\nRules + optional local LLM",fillcolor="#e4f4ec"];
+api -> monitor [style=dashed]; db -> monitor [style=dashed]; monitor -> triage [label="sanitized metrics"];
+cloud [label="Portable Helm chart\nEKS / AKS / GKE\nTerraform: AWS + GCP"]; cloud -> edgebox [style=dashed];
+}

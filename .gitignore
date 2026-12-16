@@ -1,0 +1,11 @@
+.secrets/
+.env
+__pycache__/
+.pytest_cache/
+.venv/
+*.sbom.json
+*.tfstate*
+node_modules/
+dist/
+.terraform/
+*.tfplan

@@ -1,0 +1,91 @@
+name: DevSecOps CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  security-and-test:
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Code, dependency and unit gates
+        run: |
+          python3 -m venv /tmp/project
+          /tmp/project/bin/pip install -r api/requirements.txt
+          python3 -m venv /tmp/scanners
+          /tmp/scanners/bin/pip install bandit pip-audit
+          /tmp/scanners/bin/bandit -q -r api ops -x api/test_app.py
+          /tmp/scanners/bin/pip-audit --path "$(/tmp/project/bin/python -c 'import site;print(site.getsitepackages()[0])')"
+          (cd api && /tmp/project/bin/python -m unittest -v)
+          python3 ops/triage.py ops/example-degraded.json
+          (cd web && npm ci --ignore-scripts && npm audit --audit-level=high && npm run build)
+          (cd gateway && npm ci --ignore-scripts && npm audit --audit-level=high && npm run build)
+          bash -n scripts/start.sh scripts/smoke.sh
+      - name: Secret and IaC gates
+        run: |
+          TRIVY=aquasec/trivy:0.67.2
+          docker run --rm -v "$PWD:/src:ro" "$TRIVY" fs --scanners secret --exit-code 1 /src
+          helm lint deploy/chart --set database.host=postgres.internal
+          helm template release-ledger deploy/chart --set database.host=postgres.internal > /tmp/ledger-manifests.yaml
+          docker run --rm -v /tmp/ledger-manifests.yaml:/src/manifests.yaml:ro "$TRIVY" config --severity HIGH,CRITICAL --exit-code 1 /src
+          docker run --rm -v "$PWD/infra:/infra:ro" "$TRIVY" config --severity HIGH,CRITICAL --exit-code 1 /infra
+      - name: Build images and scan runtime layers
+        run: |
+          bash scripts/start.sh --prepare-only
+          docker compose build
+          TRIVY=aquasec/trivy:0.67.2
+          for image in api gateway web; do
+            docker save "release-ledger-$image:local" -o "/tmp/ledger-$image.tar"
+            docker run --rm -v "/tmp/ledger-$image.tar:/image.tar:ro" "$TRIVY" image --input /image.tar --format cyclonedx > "$image.sbom.json"
+            docker run --rm -v "/tmp/ledger-$image.tar:/image.tar:ro" "$TRIVY" image --input /image.tar --severity HIGH,CRITICAL --exit-code 1
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: cyclonedx-sboms
+          path: "*.sbom.json"
+          if-no-files-found: ignore
+      - name: Three-tier smoke
+        run: |
+          bash scripts/start.sh --no-build
+          bash scripts/smoke.sh
+      - name: Container logs if CI fails
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Cleanup
+        if: always()
+        run: docker compose down --volumes --remove-orphans || true
+  terraform-validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cloud: [aws, gcp]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify formatting and provider schemas
+        env:
+          TF_DIR: infra/${{ matrix.cloud }}
+        run: |
+          tdir=$(mktemp -d)
+          cd "$tdir"
+          base=https://releases.hashicorp.com/terraform/1.12.2
+          curl -fsSLO "$base/terraform_1.12.2_linux_amd64.zip"
+          curl -fsSLO "$base/terraform_1.12.2_SHA256SUMS"
+          grep 'terraform_1.12.2_linux_amd64.zip$' terraform_1.12.2_SHA256SUMS | sha256sum -c -
+          unzip -q terraform_1.12.2_linux_amd64.zip terraform
+          cd "$GITHUB_WORKSPACE"
+          "$tdir/terraform" -chdir="$TF_DIR" fmt -check
+          "$tdir/terraform" -chdir="$TF_DIR" init -backend=false -input=false
+          "$tdir/terraform" -chdir="$TF_DIR" validate

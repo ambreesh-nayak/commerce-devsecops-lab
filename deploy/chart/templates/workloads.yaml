@@ -1,0 +1,155 @@
+{{- $root := . }}
+{{- range $name, $port := dict "web" 8080 "gateway" 8082 "api" 8081 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  {{- if not $root.Values.autoscaling.enabled }}
+  replicas: 2
+  {{- end }}
+  selector:
+    matchLabels: {app: {{ $name }}}
+  template:
+    metadata:
+      labels:
+        app: {{ $name }}
+        {{- if and (eq $name "api") $root.Values.apiPodLabels }}
+        {{- toYaml $root.Values.apiPodLabels | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if eq $name "api" }}
+      serviceAccountName: release-ledger-api
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ ternary 101 10001 (eq $name "web") }}
+        runAsGroup: {{ ternary 101 10001 (eq $name "web") }}
+        fsGroup: {{ ternary 101 10001 (eq $name "web") }}
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: {{ $name }}}}
+      containers:
+        - name: {{ $name }}
+          image: {{ (index $root.Values $name).image | quote }}
+          ports: [{name: http, containerPort: {{ $port }}}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 5
+          readinessProbe:
+            httpGet: {path: {{ ternary "/readyz" "/healthz" (eq $name "api") }}, port: http}
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if eq $name "api" }}
+            - {name: db-password, mountPath: /run/secrets, readOnly: true}
+            {{- if $root.Values.database.caSecretName }}
+            - {name: db-ca, mountPath: /run/db-ca, readOnly: true}
+            {{- end }}
+          env:
+            - {name: DB_HOST, value: {{ required "Set database.host to the private PostgreSQL hostname" $root.Values.database.host | quote }}}
+            - {name: DB_PORT, value: {{ $root.Values.database.port | quote }}}
+            - {name: DB_NAME, value: {{ $root.Values.database.name | quote }}}
+            - {name: DB_USER, value: {{ $root.Values.database.user | quote }}}
+            - {name: DB_SSLMODE, value: {{ $root.Values.database.sslMode | quote }}}
+            {{- if $root.Values.database.caSecretName }}
+            - {name: PGSSLROOTCERT, value: "/run/db-ca/root.crt"}
+            {{- end }}
+            {{- end }}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+        {{- if eq $name "api" }}
+        - name: db-password
+          secret:
+            secretName: {{ $root.Values.database.secretName }}
+            defaultMode: 0440
+        {{- if $root.Values.database.caSecretName }}
+        - name: db-ca
+          secret:
+            secretName: {{ $root.Values.database.caSecretName }}
+        {{- end }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  type: {{ ternary $root.Values.web.serviceType "ClusterIP" (eq $name "web") }}
+  selector: {app: {{ $name }}}
+  ports: [{name: http, port: {{ $port }}, targetPort: http}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {app: {{ $name }}}}
+{{- if $root.Values.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: {{ $name }}}
+  minReplicas: {{ $root.Values.autoscaling.minReplicas }}
+  maxReplicas: {{ $root.Values.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: {{ $root.Values.autoscaling.targetCPU }}}
+{{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-ledger-api
+  {{- with .Values.apiServiceAccount.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: false
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-ingress-from-gateway
+spec:
+  podSelector: {matchLabels: {app: api}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: gateway}}
+      ports: [{protocol: TCP, port: 8081}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway-ingress-from-web
+spec:
+  podSelector: {matchLabels: {app: gateway}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: web}}
+      ports: [{protocol: TCP, port: 8082}]
