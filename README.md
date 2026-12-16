@@ -1,5 +1,7 @@
 # Atlas Market | Three-tier DevSecOps lab
 
+[![DevSecOps CI](https://github.com/ambreesh-nayak/commerce-devsecops-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ambreesh-nayak/commerce-devsecops-lab/actions/workflows/ci.yml)
+
 An original practice project: a React/TypeScript storefront displays a test catalog; a Node.js TypeScript gateway routes orders to a Python API that reserves stock and saves the order atomically in PostgreSQL. The same app can be deployed to an existing EKS, AKS or GKE cluster. The [high-level architecture](docs/architecture.md) shows the load balancer, independent autoscalers, private data tier and AIOps path.
 
 **Scope:** testing and portfolio use. No login, authorization or tenant isolation. Use synthetic data only. Keep deployments private until identity, app authorization, and operations controls are in place.
@@ -18,14 +20,17 @@ docker compose down
 The startup script generates a gitignored local DB password. Web is bound to localhost; the API and database are not mapped to host ports. The DB bootstrap user is for this lab only. If the local password is lost, recreate the disposable database or rotate the credential in PostgreSQL; the init script doesn't re-run on an existing volume.
 
 ## Validate code and chart
+
+Requires Python 3, Node.js 22 with npm, and Helm.
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r api/requirements.txt
 (cd api && python -m unittest -v)
-node --check web/app.js
+(cd web && npm ci --ignore-scripts && npm run build)
+(cd gateway && npm ci --ignore-scripts && npm run build)
 helm lint deploy/chart --strict --set database.host=postgres.internal
-helm template release-ledger deploy/chart --set database.host=postgres.internal
+helm template atlas-market deploy/chart --set database.host=postgres.internal
 python3 ops/triage.py ops/example-degraded.json
 ```
 
@@ -42,7 +47,7 @@ Use a dedicated `release-ledger` namespace with the required network-policy impl
 Create the `release-ledger-db` Kubernetes Secret with key `db_password` through your approved secret manager/controller. Create a CA Secret with key `root.crt` or configure trusted server roots in the image. Keep both outside Git. Select the correct cluster context first.
 
 ```bash
-helm upgrade --install release-ledger deploy/chart \
+helm upgrade --install atlas-market deploy/chart \
   --namespace release-ledger --create-namespace \
   --set-string web.image="$WEB_IMAGE" \
   --set-string gateway.image="$GATEWAY_IMAGE" \
@@ -52,6 +57,8 @@ helm upgrade --install release-ledger deploy/chart \
   --wait --atomic --timeout 5m
 kubectl -n release-ledger port-forward svc/web 8080:8080
 ```
+
+If you previously installed the chart as `release-ledger`, keep that release name when upgrading and set `RELEASE_NAME=release-ledger` for `scripts/release-k8s.sh`. Do not create a second release in the same namespace.
 
 From a separate terminal, run the smoke test. Verify `kubectl -n release-ledger get pods,hpa,pdb`. For load balanced access, configure an internal TLS ingress controller for your provider; see the architecture guide. No cluster, load balancer or database is provisioned by this repository; existing infrastructure and private connectivity are prerequisites. Never use the unauthenticated lab on the public internet.
 

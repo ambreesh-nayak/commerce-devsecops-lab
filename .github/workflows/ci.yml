@@ -5,6 +5,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  PIP_VERSION: '26.2'
 jobs:
   security-and-test:
     timeout-minutes: 25
@@ -19,9 +21,11 @@ jobs:
       - name: Code, dependency and unit gates
         run: |
           python3 -m venv /tmp/project
-          /tmp/project/bin/pip install -r api/requirements.txt
+          /tmp/project/bin/python -m pip install --upgrade "pip==$PIP_VERSION"
+          /tmp/project/bin/python -m pip install -r api/requirements.txt
           python3 -m venv /tmp/scanners
-          /tmp/scanners/bin/pip install bandit pip-audit
+          /tmp/scanners/bin/python -m pip install --upgrade "pip==$PIP_VERSION"
+          /tmp/scanners/bin/python -m pip install bandit pip-audit
           /tmp/scanners/bin/bandit -q -r api ops -x api/test_app.py
           /tmp/scanners/bin/pip-audit --path "$(/tmp/project/bin/python -c 'import site;print(site.getsitepackages()[0])')"
           (cd api && /tmp/project/bin/python -m unittest -v)
@@ -35,8 +39,12 @@ jobs:
           docker run --rm -v "$PWD:/src:ro" "$TRIVY" fs --scanners secret --exit-code 1 /src
           helm lint deploy/chart --set database.host=postgres.internal
           helm lint deploy/chart -f deploy/values-aws-scale.yaml --set database.host=postgres.internal
-          helm template release-ledger deploy/chart --set database.host=postgres.internal > /tmp/ledger-manifests.yaml
-          docker run --rm -v /tmp/ledger-manifests.yaml:/src/manifests.yaml:ro "$TRIVY" config --severity HIGH,CRITICAL --exit-code 1 /src
+          manifests=$(mktemp -d)
+          helm template atlas-market deploy/chart --set database.host=postgres.internal > "$manifests/default.yaml"
+          helm template atlas-market deploy/chart -f deploy/values-aws-scale.yaml --set database.host=postgres.internal > "$manifests/aws-scale.yaml"
+          for profile in default aws-scale; do
+            docker run --rm -v "$manifests/$profile.yaml:/src/manifests.yaml:ro" "$TRIVY" config --severity HIGH,CRITICAL --exit-code 1 /src
+          done
           docker run --rm -v "$PWD/infra:/infra:ro" "$TRIVY" config --severity HIGH,CRITICAL --exit-code 1 /infra
       - name: Build images and scan runtime layers
         run: |
