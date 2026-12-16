@@ -56,3 +56,5 @@ kubectl -n release-ledger port-forward svc/web 8080:8080
 From a separate terminal, run the smoke test. Verify `kubectl -n release-ledger get pods,hpa,pdb`. For load balanced access, configure an internal TLS ingress controller for your provider; see the architecture guide. No cluster, load balancer or database is provisioned by this repository; existing infrastructure and private connectivity are prerequisites. Never use the unauthenticated lab on the public internet.
 
 See [what was verified](docs/verification.md) before relying on this lab for deployment.
+
+For the opt-in **108–180 app pod** profile and safe releases, see [AWS scale and rolling deployment](docs/rolling-scale.md). No scale or rollout has been tested on a live cluster.

@@ -2,7 +2,7 @@ import {createServer} from "node:http";
 import {Buffer} from "node:buffer";
 const api = new URL(process.env.API_ORIGIN ?? "http://api:8081");
 const allowed = new Set(["GET /readyz","GET /api/catalog","POST /api/orders"]);
-createServer(async (req,res) => {
+const server = createServer(async (req,res) => {
   res.setHeader("Content-Type","application/json");
   if (req.method === "GET" && req.url === "/healthz") {res.end('{"status":"ok"}');return;}
   const path = req.url ?? "";
@@ -27,3 +27,8 @@ createServer(async (req,res) => {
     res.writeHead(502).end('{"error":"API temporarily unavailable"}');
   }
 }).listen(Number(process.env.PORT ?? 8082),"0.0.0.0");
+
+process.on("SIGTERM", () => {
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 28000).unref();
+});

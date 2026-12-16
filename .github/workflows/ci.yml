@@ -28,12 +28,13 @@ jobs:
           python3 ops/triage.py ops/example-degraded.json
           (cd web && npm ci --ignore-scripts && npm audit --audit-level=high && npm run build)
           (cd gateway && npm ci --ignore-scripts && npm audit --audit-level=high && npm run build)
-          bash -n scripts/start.sh scripts/smoke.sh
+          bash -n scripts/start.sh scripts/smoke.sh scripts/release-k8s.sh
       - name: Secret and IaC gates
         run: |
           TRIVY=aquasec/trivy:0.67.2
           docker run --rm -v "$PWD:/src:ro" "$TRIVY" fs --scanners secret --exit-code 1 /src
           helm lint deploy/chart --set database.host=postgres.internal
+          helm lint deploy/chart -f deploy/values-aws-scale.yaml --set database.host=postgres.internal
           helm template release-ledger deploy/chart --set database.host=postgres.internal > /tmp/ledger-manifests.yaml
           docker run --rm -v /tmp/ledger-manifests.yaml:/src/manifests.yaml:ro "$TRIVY" config --severity HIGH,CRITICAL --exit-code 1 /src
           docker run --rm -v "$PWD/infra:/infra:ro" "$TRIVY" config --severity HIGH,CRITICAL --exit-code 1 /infra

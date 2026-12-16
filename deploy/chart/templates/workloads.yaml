@@ -6,6 +6,14 @@ kind: Deployment
 metadata:
   name: {{ $name }}
 spec:
+  minReadySeconds: {{ $root.Values.rollout.minReadySeconds }}
+  progressDeadlineSeconds: {{ $root.Values.rollout.progressDeadlineSeconds }}
+  revisionHistoryLimit: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: {{ $root.Values.rollout.maxUnavailable | toJson }}
+      maxSurge: {{ $root.Values.rollout.maxSurge | toJson }}
   {{- if not $root.Values.autoscaling.enabled }}
   replicas: 2
   {{- end }}
@@ -20,6 +28,7 @@ spec:
         {{- end }}
     spec:
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ $root.Values.rollout.terminationGracePeriodSeconds }}
       {{- with $root.Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -52,8 +61,12 @@ spec:
           livenessProbe:
             httpGet: {path: /healthz, port: http}
             initialDelaySeconds: 5
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep {{ $root.Values.rollout.preStopDelaySeconds }}"]
           readinessProbe:
-            httpGet: {path: {{ ternary "/readyz" "/healthz" (eq $name "api") }}, port: http}
+            httpGet: {path: {{ ternary "/healthz" "/readyz" (eq $name "web") }}, port: http}
             timeoutSeconds: 5
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
@@ -100,7 +113,7 @@ kind: PodDisruptionBudget
 metadata:
   name: {{ $name }}
 spec:
-  maxUnavailable: 1
+  maxUnavailable: {{ $root.Values.rollout.disruptionBudget | toJson }}
   selector: {matchLabels: {app: {{ $name }}}}
 {{- if $root.Values.autoscaling.enabled }}
 ---
@@ -112,6 +125,9 @@ spec:
   scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: {{ $name }}}
   minReplicas: {{ $root.Values.autoscaling.minReplicas }}
   maxReplicas: {{ $root.Values.autoscaling.maxReplicas }}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: {{ $root.Values.autoscaling.scaleDownStabilizationSeconds }}
   metrics:
     - type: Resource
       resource:

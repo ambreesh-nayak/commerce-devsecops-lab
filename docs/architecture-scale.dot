@@ -1,0 +1,16 @@
+digraph atlas {
+graph [bgcolor="#f2f5fa",pad=".33",nodesep=".36",ranksep=".64",fontname="DejaVu Sans",label="ATLAS MARKET   |   AWS SCALE & SAFE ROLLOUT",labelloc=t,fontsize=23,fontcolor="#182b46"];
+node [shape=box,style="rounded,filled",fillcolor=white,color="#b8cbe2",fontname="DejaVu Sans",fontcolor="#182b46",fontsize=12,margin=".17,.12"];
+edge [color="#466681",fontname="DejaVu Sans",fontsize=9,fontcolor="#466681"];
+client [label="Approved users"]; alb [label="Internal AWS load balancer\nTLS ingress",fillcolor="#e3f0ff"];
+subgraph cluster_eks {label="EKS   •   3 availability zones   •   private workers"; fontname="DejaVu Sans"; style=rounded; color="#9fb4cf";
+web [label="Web / React + NGINX\n36–60 pods"]; gw [label="Node / TypeScript gateway\n36–60 pods"]; api [label="Python commerce API\n36–60 pods"];
+web -> gw -> api; hpa [label="HPA per workload\n108–180 app pods total",fillcolor="#e4f5e9"]; hpa -> web [style=dashed]; hpa -> gw [style=dashed]; hpa -> api [style=dashed];
+}
+db [label="Private RDS PostgreSQL\nMulti-AZ + verified TLS\nConnection pool required at scale",fillcolor="#e4f5e9"]; client -> alb -> web; api -> db;
+push [label="GitHub push / PR"]; ci [label="Code + dependency checks\nTrivy scans image and IaC\nSBOM + smoke test",fillcolor="#e3f0ff"];
+stage [label="Approved immutable image digests\nProtected promotion"]; roll [label="RollingUpdate: 0 unavailable\n10% surge · wait for readiness",fillcolor="#fff2d9"];
+rollback [label="Rollback previous Helm revision\non failed deployment or health check",fillcolor="#fff2d9"];
+push -> ci -> stage -> roll -> web [style=dashed]; roll -> rollback [label="failure"];
+note [label="198 peak app pods during surge\nPlus ingress, metrics and node/system pods\nDesign targets, not load-test results",shape=note,fillcolor="#fff2d9"]; hpa -> note [style=dashed];
+}

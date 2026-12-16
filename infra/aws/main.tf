@@ -29,7 +29,7 @@ provider "aws" {
 }
 data "aws_availability_zones" "available" { state = "available" }
 locals {
-  azs  = slice(data.aws_availability_zones.available.names, 0, 2)
+  azs  = slice(data.aws_availability_zones.available.names, 0, 3)
   name = "atlas-market"
 }
 module "vpc" {
@@ -39,9 +39,9 @@ module "vpc" {
   cidr    = "10.31.0.0/16"
   azs     = local.azs
 
-  public_subnets               = ["10.31.0.0/24", "10.31.1.0/24"]
-  private_subnets              = ["10.31.16.0/20", "10.31.32.0/20"]
-  database_subnets             = ["10.31.80.0/24", "10.31.81.0/24"]
+  public_subnets               = ["10.31.0.0/24", "10.31.1.0/24", "10.31.2.0/24"]
+  private_subnets              = ["10.31.16.0/20", "10.31.32.0/20", "10.31.48.0/20"]
+  database_subnets             = ["10.31.80.0/24", "10.31.81.0/24", "10.31.82.0/24"]
   create_database_subnet_group = true
   enable_nat_gateway           = true
   one_nat_gateway_per_az       = true
@@ -65,10 +65,10 @@ module "eks" {
 
   eks_managed_node_groups = {
     general = {
-      min_size       = 2
-      max_size       = 6
-      desired_size   = 2
-      instance_types = ["t3.medium"]
+      min_size       = var.node_min_size
+      max_size       = var.node_max_size
+      desired_size   = var.node_desired_size
+      instance_types = var.node_instance_types
     }
   }
 }
@@ -110,3 +110,20 @@ resource "aws_db_instance" "postgres" {
 }
 output "cluster_name" { value = module.eks.cluster_name }
 output "database_hostname" { value = aws_db_instance.postgres.address }
+
+variable "node_min_size" {
+  type    = number
+  default = 3
+}
+variable "node_desired_size" {
+  type    = number
+  default = 3
+}
+variable "node_max_size" {
+  type    = number
+  default = 6
+}
+variable "node_instance_types" {
+  type    = list(string)
+  default = ["t3.medium"]
+}

@@ -1,0 +1,15 @@
+# Opt-in capacity profile, not a load-test result.
+autoscaling:
+  enabled: true
+  minReplicas: 36
+  maxReplicas: 60
+  targetCPU: 65
+  scaleDownStabilizationSeconds: 300
+rollout:
+  maxSurge: "10%"
+  maxUnavailable: 0
+  minReadySeconds: 15
+  progressDeadlineSeconds: 1200
+  terminationGracePeriodSeconds: 45
+  preStopDelaySeconds: 8
+  disruptionBudget: "10%"

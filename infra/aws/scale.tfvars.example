@@ -1,0 +1,6 @@
+# Supply admin_cidr separately; review billed capacity before apply.
+node_instance_types = ["m7i.xlarge"]
+node_min_size       = 9
+node_desired_size   = 9
+node_max_size       = 24
+multi_az_database   = true
